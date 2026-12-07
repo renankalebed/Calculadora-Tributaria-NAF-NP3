@@ -39,3 +39,61 @@ cd backend
   ```bash
   npm run dev
   ```
+
+## 🗄️ Banco de Dados (Prisma)
+
+Modelos: `User`, `Profissao`, `ParametroTributario` (+ `FaixaTributaria` do Simples e `FaixaIrpf`) e `Simulacao` (antigo `Calculo`).
+
+```
+User 1───N Simulacao N───1 Profissao
+                     N───1 ParametroTributario 1───N FaixaTributaria
+                                               1───N FaixaIrpf
+```
+
+* `npx prisma migrate deploy` — aplica as migrations (a `start.sh` já faz isso).
+* `npx prisma db seed` — cadastra as 5 profissões e os parâmetros de 2026 (idempotente; a `start.sh` já executa).
+* Em ambiente de desenvolvimento que usou `prisma db push`, rode `npx prisma migrate reset` antes de aplicar as novas migrations.
+
+
+## Banco de dados — Membro 1
+
+O schema Prisma foi ampliado para contemplar `Profissao`, `ParametroTributario` e
+`Simulacao`. O modelo `User` foi preservado. A tabela legada `calculos` é
+renomeada para `simulacoes` por migration, mantendo os registros existentes;
+os campos antigos usados pela API permanecem no modelo para compatibilidade.
+
+### Aplicar migrations e carga inicial
+
+Na pasta `backend/`, com `DATABASE_URL` configurada:
+
+```bash
+npx prisma migrate deploy
+npx prisma generate
+npx prisma db seed
+```
+
+Em ambiente local de desenvolvimento, para criar uma migration a partir de
+alterações futuras no schema:
+
+```bash
+npx prisma migrate dev --name descricao_da_alteracao
+```
+
+As três migrations históricas originais foram mantidas. As migrations
+`20261207120000`, `20261207120100` e `20261207130000` complementam o banco sem
+apagar os registros das simulações.
+
+### Vigência e parâmetros pendentes
+
+O seed cria profissões e parâmetros associados ao ano de 2026. As faixas de
+Simples Nacional (Anexos III, IV e V) e as faixas IRPF que já existiam no
+projeto são preservadas, mas as faixas IRPF estão marcadas no código como
+provisórias. Isenção/redutor do IRPF, faixas e teto do INSS, tributação de
+dividendos e alíquotas de transição CBS/IBS ficam registrados como pendentes
+em campos JSON até confirmação em fonte oficial. Não utilizar esses campos
+pendentes para cálculos de produção.
+
+O Fator R é armazenado como decimal (por exemplo, `0.280000` = 28%). A folha
+acumulada (`folhaPagamento12m`) deve incluir o pró-labore informado pelo
+usuário; o cálculo do Fator R permanece responsabilidade do serviço de
+backend. Para profissões sem Fator R, `fatorR` e `anexoAplicado` podem ser nulos.
