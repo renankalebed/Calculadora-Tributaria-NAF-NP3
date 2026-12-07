@@ -7,43 +7,6 @@ generator client {
   provider = "prisma-client-js"
 }
 
-model User {
-  id        String    @id @default(uuid())
-  name      String
-  email     String    @unique
-  password  String
-  createdAt DateTime  @default(now())
-  calculos  Calculo[]
-
-  @@map("users")
-}
-
-model Calculo {
-  id              String   @id @default(uuid())
-  userId          String
-  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  tipoProfissao   String
-  faturamento     Float
-  custos          Float?
-  proLabore       Float? // NP2: Armazena o pró-labore informado
-  aliquotaEfetiva Float? // NP2: Armazena a alíquota final aplicada (ex: 0.06 ou 0.155)
-  impostoPF       Float
-  impostoPJ       Float
-  melhorOpcao     String // "PF" ou "PJ"
-  economiaMensal  Float
-  createdAt       DateTime @default(now())
-
-  @@map("calculos")
-}
-
-model Profissao {
-  id           String  @id @default(uuid())
-  nome         String  @unique
-  possuiFatorR Boolean @default(false)
-
-  @@map("profissoes")
-}
-
 enum AnexoTributario {
   I
   II
@@ -52,11 +15,51 @@ enum AnexoTributario {
   V
 }
 
+model User {
+  id         String      @id @default(uuid())
+  name       String
+  email      String      @unique
+  password   String
+  createdAt  DateTime    @default(now())
+  simulacoes Simulacao[]
+
+  @@map("users")
+}
+
+model Profissao {
+  id                  String           @id @default(uuid())
+  nome                String           @unique
+  codigo              String           @unique
+  utilizaFatorR        Boolean          @default(false)
+  // Campos mantidos para compatibilidade com a primeira versão do cadastro.
+  slug                String           @unique
+  possuiFatorR        Boolean          @default(false)
+  anexoPrincipal      AnexoTributario
+  anexoFatorRInferior AnexoTributario?
+  simulacoes          Simulacao[]
+
+  @@map("profissoes")
+}
+
 model ParametroTributario {
-  id           String            @id @default(uuid())
-  ano          Int               @unique
-  fatorRMinimo Decimal           @default(0.28) @db.Decimal(5, 4)
-  faixas       FaixaTributaria[]
+  id                    String            @id @default(uuid())
+  ano                   Int               @unique
+  salarioMinimo         Decimal           @db.Decimal(10, 2)
+  aliquotaInssProLabore Decimal           @default(0.11) @db.Decimal(7, 6)
+  fatorRMinimo          Decimal           @default(0.28) @db.Decimal(7, 6)
+  limiteRendaMensal     Decimal?          @db.Decimal(14, 2)
+
+  // Dados estruturados por assunto, com vigência vinculada ao ano deste registro.
+  // JSON permite guardar faixas, deduções, redutores e regras sem perder precisão.
+  regrasIrpf            Json?
+  regrasInss            Json?
+  regrasDividendos      Json?
+  regrasCbsIbs          Json?
+  observacoesVigencia   String?
+
+  faixas                FaixaTributaria[]
+  faixasIrpf            FaixaIrpf[]
+  simulacoes            Simulacao[]
 
   @@map("parametros_tributarios")
 }
@@ -65,14 +68,76 @@ model FaixaTributaria {
   id          String              @id @default(uuid())
   parametroId String
   parametro   ParametroTributario @relation(fields: [parametroId], references: [id], onDelete: Cascade)
-
   anexo             AnexoTributario
   numeroFaixa       Int
   faturamentoMinimo Decimal         @db.Decimal(14, 2)
   faturamentoMaximo Decimal         @db.Decimal(14, 2)
-  aliquotaNominal   Decimal         @db.Decimal(5, 4)
+  aliquotaNominal   Decimal         @db.Decimal(7, 6)
   parcelaDeduzir    Decimal         @db.Decimal(14, 2)
 
   @@unique([parametroId, anexo, numeroFaixa])
   @@map("faixas_tributarias")
+}
+
+model FaixaIrpf {
+  id          String              @id @default(uuid())
+  parametroId String
+  parametro   ParametroTributario @relation(fields: [parametroId], references: [id], onDelete: Cascade)
+  numeroFaixa    Int
+  baseMinima     Decimal  @db.Decimal(14, 2)
+  baseMaxima     Decimal? @db.Decimal(14, 2)
+  aliquota       Decimal  @db.Decimal(7, 6)
+  parcelaDeduzir Decimal  @db.Decimal(14, 2)
+
+  @@unique([parametroId, numeroFaixa])
+  @@map("faixas_irpf")
+}
+
+model Simulacao {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  profissaoId String?
+  profissao   Profissao? @relation(fields: [profissaoId], references: [id], onDelete: Restrict)
+  parametroId String?
+  parametro   ParametroTributario? @relation(fields: [parametroId], references: [id], onDelete: Restrict)
+
+  // Identificação e entradas do modelo novo.
+  ano                Int?
+  rendaMensal        Decimal? @db.Decimal(14, 2)
+  custosMensais      Decimal? @db.Decimal(14, 2)
+  receitaBruta12m    Decimal? @db.Decimal(16, 2)
+  folhaPagamento12m  Decimal? @db.Decimal(16, 2)
+
+  // Resultados do modelo novo.
+  rendaLiquidaPF          Decimal? @db.Decimal(14, 2)
+  rendaLiquidaPJ          Decimal? @db.Decimal(14, 2)
+  diferencaRendaLiquida   Decimal? @db.Decimal(14, 2)
+  memoriaCalculo          Json?
+
+  // Fator R e enquadramento; nulos quando não aplicáveis.
+  fatorR          Decimal? @db.Decimal(7, 6)
+  anexoAplicado   AnexoTributario?
+  aliquotaEfetiva Decimal? @db.Decimal(7, 6)
+
+  // Campos legados preservados para compatibilidade com o backend/frontend atual.
+  tipoProfissao String
+  faturamento   Decimal  @db.Decimal(14, 2)
+  custos        Decimal? @db.Decimal(14, 2)
+  proLabore     Decimal? @db.Decimal(14, 2)
+  impostoPF     Decimal  @db.Decimal(14, 2)
+  impostoPJ     Decimal  @db.Decimal(14, 2)
+  melhorOpcao   String
+  economiaMensal Decimal  @db.Decimal(14, 2)
+  simplesNacional Decimal? @db.Decimal(14, 2)
+  inssProLabore Decimal? @db.Decimal(14, 2)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([profissaoId])
+  @@index([parametroId])
+  @@index([ano])
+  @@map("simulacoes")
 }
