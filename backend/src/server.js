@@ -7,6 +7,7 @@ const authRoutes = require('./routes/authRoutes');
 const calculoRoutes = require('./routes/calculoRoutes');
 const profissaoRoutes = require('./routes/profissaoRoutes');
 const parametroRoutes = require('./routes/parametrosRoutes');
+const simulacaoRoutes = require('./routes/simulacaoRoutes');
 
 const app = express();
 
@@ -19,6 +20,7 @@ app.use('/auth', authRoutes);
 app.use('/calculos', calculoRoutes);
 app.use('/api/profissoes', profissaoRoutes);
 app.use('/api/parametros', parametroRoutes);
+app.use('/api/simulacoes', simulacaoRoutes);
 
 app.get('/health', (req, res) => {
     res.status(200).json({
