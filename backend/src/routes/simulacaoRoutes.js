@@ -1,12 +1,16 @@
 const express = require('express');
 const router = express.Router();
 
-// Importaremos aqui os controladores das simulações
-// desenvolvidos pelos outros membros da equipe.
+const calculoController = require('../controllers/calculoController');
+const authMiddleware = require('../middlewares/authMiddleware');
 
-// Exemplo:
-// const simulacaoController = require('../controllers/simulacaoController');
+// Todas as rotas exigem autenticação
+router.use(authMiddleware);
 
-// Rotas das simulações serão registradas aqui.
+// Criar uma nova simulação tributária
+router.post('/', calculoController.create);
+
+// Consultar histórico de simulações
+router.get('/historico', calculoController.history);
 
 module.exports = router;
