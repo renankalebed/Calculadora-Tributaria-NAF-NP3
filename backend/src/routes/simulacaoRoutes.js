@@ -1,13 +1,25 @@
+
 const express = require('express');
 const router = express.Router();
 
-const calculoController = require('../controllers/calculoController');
-const authMiddleware = require('../middlewares/authMiddleware');
+const simulacaoController = require(
+  '../controllers/simulacaoController'
+);
 
+const authMiddleware = require(
+  '../middlewares/authMiddleware'
+);
+
+// Todas as simulações exigem autenticação.
 router.use(authMiddleware);
 
-router.post('/', calculoController.create);
+// Criar uma nova simulação.
+router.post('/', simulacaoController.create);
 
-router.get('/historico', calculoController.history);
+// Consultar histórico de simulações.
+router.get('/', simulacaoController.history);
+
+// Compatibilidade com a rota de histórico anterior.
+router.get('/historico', simulacaoController.history);
 
 module.exports = router;
