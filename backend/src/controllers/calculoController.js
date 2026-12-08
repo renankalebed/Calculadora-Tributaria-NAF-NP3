@@ -1,136 +1,144 @@
+
 const prisma = require('../config/prisma');
+const simulacaoService = require('../services/simulacaoService');
+
+function normalizar(texto) {
+  return String(texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\(a\)/gi, '')
+    .toLowerCase()
+    .trim();
+}
 
 const calculoController = {
+
+  // POST /calculos
+  // Mantém compatibilidade com o frontend antigo.
   create: async (req, res) => {
     try {
-      // ============================================================================
-      // NOVO - IMPLEMENTAÇÃO NP2 (2026.2) - MEMBRO 1
-      // Captura do 'proLabore' para o cálculo dinâmico do Fator R (Médico e Dentista)
-      // ============================================================================
-      const { tipoProfissao, faturamento, custos, proLabore } = req.body;
       const userId = req.userId;
 
-      if (!tipoProfissao || faturamento === undefined) {
-        return res.status(400).json({ error: "Profissão e Faturamento são obrigatórios." });
+      if (!userId) {
+        return res.status(401).json({
+          error: 'Usuário não autenticado.'
+        });
       }
 
-      const rendaNum = parseFloat(faturamento);
-      const custosNum = custos ? parseFloat(custos) : 0;
-      // NP2: Conversão numérica do pró-labore informado
-      const proLaboreNum = proLabore ? parseFloat(proLabore) : 0;
+      const {
+        profissaoId,
+        tipoProfissao,
+        faturamento,
+        rendaMensal,
+        custos,
+        custosMensais = 0,
+        receitaBruta12m,
+        folhaPagamento12m,
+        ano = 2026
+      } = req.body;
 
-      // --- REGRA DE NEGÓCIO DA PESSOA FÍSICA (IRPF 2026) ---
-      const basePF = rendaNum - custosNum;
-      let impostoPF = 0;
-      let faixaPF = "Isento";
-
-      if (basePF <= 2428.8) {
-        faixaPF = "Isento";
-      } else if (basePF <= 2826.65) {
-        impostoPF = basePF * 0.075 - 182.16;
-        faixaPF = "7,5%";
-      } else if (basePF <= 3751.05) {
-        impostoPF = basePF * 0.15 - 394.16;
-        faixaPF = "15%";
-      } else if (basePF <= 4664.68) {
-        impostoPF = basePF * 0.225 - 675.49;
-        faixaPF = "22,5%";
-      } else {
-        impostoPF = basePF * 0.275 - 908.73;
-        faixaPF = "27,5%";
-      }
-      impostoPF = impostoPF <= 0 ? 0 : impostoPF;
-
-      // --- REGRA DE NEGÓCIO DA PESSOA JURÍDICA (Simples Nacional 2026) ---
-      let simples = 0;
-      let anexoEnquadrado = "";
-      let fatorRPercentual = "0.00%";
-
-      const profissaoNormalizada = tipoProfissao.toLowerCase().trim();
-
-      // ============================================================================
-      // NOVO - REGRA DO FATOR R (MÉDICO E DENTISTA) - NP2 2026.2
-      // Fator R = (Pró-Labore 12m) / (Receita Bruta 12m)
-      // Se Fator R >= 28% (0.28) -> Anexo III (alíquota inicial de 6%)
-      // Se Fator R < 28% (0.28)  -> Anexo V (alíquota inicial de 15,5%)
-      // ============================================================================
-      if (profissaoNormalizada === "medico" || profissaoNormalizada === "dentista") {
-        const fatorR = rendaNum > 0 ? (proLaboreNum / rendaNum) : 0;
-        fatorRPercentual = (fatorR * 100).toFixed(2) + "%";
-
-        if (fatorR >= 0.28) {
-          anexoEnquadrado = "Anexo III";
-          simples = rendaNum * 0.06; // 6%
-        } else {
-          anexoEnquadrado = "Anexo V";
-          simples = rendaNum * 0.155; // 15,5%
-        }
-      } else if (profissaoNormalizada === "advogado") {
-        anexoEnquadrado = "Anexo IV";
-        simples = rendaNum * 0.045; // Anexo IV: 4,5%
-      } else {
-        // Psicólogo, Arquiteto e demais profissões - Anexo III
-        anexoEnquadrado = "Anexo III";
-        simples = rendaNum * 0.06; // 6%
+      if (!profissaoId && !tipoProfissao) {
+        return res.status(400).json({
+          error: 'Profissão obrigatória.'
+        });
       }
 
-      // --- CÁLCULO DE INSS E PROJETO PRÓ-LABORE MÍNIMO ---
-      const salario28 = rendaNum * 0.28;
-      const salarioMin = 1621; // Salário mínimo projetado para 2026
-      const salarioBase = proLaboreNum > 0 ? proLaboreNum : (salario28 < salarioMin ? salarioMin : salario28);
-      const inss = salarioBase * 0.11; // 11% obrigatório sobre o pró-labore
-      const impostoPJ = simples + inss;
+      // Localiza a profissão pelo ID ou pelo slug antigo.
+      const profissao = profissaoId
+        ? await prisma.profissao.findUnique({
+            where: { id: profissaoId }
+          })
+        : await prisma.profissao.findUnique({
+            where: { slug: normalizar(tipoProfissao) }
+          });
 
-      // --- COMPARAÇÃO DE VANTAGEM TRIBUTÁRIA ---
-      const economiaMensal = Math.abs(impostoPJ - impostoPF);
-      const melhorOpcao = impostoPJ < impostoPF ? "Pessoa Jurídica (PJ)" : "Pessoa Física (PF)";
+      if (!profissao) {
+        return res.status(400).json({
+          error: 'Profissão inválida ou não cadastrada.'
+        });
+      }
 
-      // --- SALVAMENTO NO BANCO DE DADOS (PRISMA) ---
-      const novoCalculo = await prisma.simulacao.create({
-        data: {
-          userId,
-          tipoProfissao,
-          faturamento: rendaNum,
-          custos: custosNum,
-          impostoPF,
-          impostoPJ,
-          melhorOpcao,
-          economiaMensal
-        }
-      });
+      const renda = rendaMensal ?? faturamento;
+      const custo = custosMensais ?? custos ?? 0;
 
-      // Retorno detalhado da simulação para consumo do Frontend e PDF
+      if (renda === undefined || renda === null) {
+        return res.status(400).json({
+          error: 'Renda mensal obrigatória.'
+        });
+      }
+
+      // Fator R exige os acumulados reais de 12 meses.
+      if (
+        profissao.utilizaFatorR &&
+        (receitaBruta12m == null || folhaPagamento12m == null)
+      ) {
+        return res.status(400).json({
+          error: 'Informe a receita bruta e a folha de pagamento dos últimos 12 meses.'
+        });
+      }
+
+      // Encaminha todos os cálculos ao serviço centralizado.
+      const simulacao = await simulacaoService.criarSimulacao({
+        profissaoId: profissao.id,
+        rendaMensal: renda,
+        custosMensais: custo,
+        receitaBruta12m,
+        folhaPagamento12m,
+        ano: Number(ano)
+      }, userId);
+
       return res.status(201).json({
-        message: "Cálculo simulado e salvo com sucesso!",
-        calculo: novoCalculo,
+        message: 'Cálculo simulado e salvo com sucesso!',
+        calculo: simulacao,
+
         detalhesNP2: {
-          fatorRCalculado: fatorRPercentual,
-          anexoEnquadrado,
-          proLaboreUtilizado: proLaboreNum,
-          inssCalculado: inss,
-          simplesCalculado: simples
-        }
+          fatorRCalculado: simulacao.fatorR == null
+            ? null
+            : (simulacao.fatorR * 100).toFixed(2) + '%',
+
+          anexoEnquadrado: simulacao.anexoAplicado
+            ? `Anexo ${simulacao.anexoAplicado}`
+            : null,
+
+          proLaboreUtilizado: simulacao.proLabore,
+          inssCalculado: simulacao.inssProLabore,
+          simplesCalculado: simulacao.simplesNacional
+        },
+
+        memoriaCalculo: simulacao.memoriaCalculo
       });
 
     } catch (error) {
-      console.error("Erro ao processar cálculo:", error);
-      return res.status(500).json({ error: "Erro interno do servidor ao processar o cálculo tributário." });
+      console.error('Erro ao processar cálculo:', error);
+
+      return res.status(error.status || 500).json({
+        error: error.status
+          ? error.message
+          : 'Erro interno ao processar o cálculo tributário.'
+      });
     }
   },
 
+  // GET /calculos/historico
   history: async (req, res) => {
     try {
-      const userId = req.userId;
+      if (!req.userId) {
+        return res.status(401).json({
+          error: 'Usuário não autenticado.'
+        });
+      }
 
-      const historico = await prisma.simulacao.findMany({
-        where: { userId },
-        orderBy: { createdAt: 'desc' }
-      });
+      const historico =
+        await simulacaoService.listarSimulacoes(req.userId);
 
       return res.status(200).json(historico);
+
     } catch (error) {
-      console.error("Erro ao buscar histórico:", error);
-      return res.status(500).json({ error: "Erro interno ao buscar o histórico de cálculos." });
+      console.error('Erro ao buscar histórico:', error);
+
+      return res.status(error.status || 500).json({
+        error: 'Erro ao buscar histórico de simulações.'
+      });
     }
   }
 };
