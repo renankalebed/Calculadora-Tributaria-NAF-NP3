@@ -86,7 +86,7 @@ const calculoController = {
       const melhorOpcao = impostoPJ < impostoPF ? "Pessoa Jurídica (PJ)" : "Pessoa Física (PF)";
 
       // --- SALVAMENTO NO BANCO DE DADOS (PRISMA) ---
-      const novoCalculo = await prisma.calculo.create({
+      const novoCalculo = await prisma.simulacao.create({
         data: {
           userId,
           tipoProfissao,
@@ -122,7 +122,7 @@ const calculoController = {
     try {
       const userId = req.userId;
 
-      const historico = await prisma.calculo.findMany({
+      const historico = await prisma.simulacao.findMany({
         where: { userId },
         orderBy: { createdAt: 'desc' }
       });
