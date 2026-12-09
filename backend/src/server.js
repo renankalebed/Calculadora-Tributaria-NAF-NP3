@@ -8,6 +8,7 @@ const calculoRoutes = require('./routes/calculoRoutes');
 const profissaoRoutes = require('./routes/profissaoRoutes');
 const parametroRoutes = require('./routes/parametrosRoutes');
 const simulacaoRoutes = require('./routes/simulacaoRoutes');
+const { errorMiddleware } = require('./middlewares/errorMiddleware');
 
 const app = express();
 
@@ -28,6 +29,8 @@ app.get('/health', (req, res) => {
         message: 'Servidor funcionando!',
     });
 });
+
+app.use(errorMiddleware);
 
 app.listen(PORT, () => {
     console.log(`Servidor rodando na porta ${PORT}`);
