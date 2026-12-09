@@ -46,3 +46,33 @@ button, a, p, h1, h2, h3 { overflow-wrap: anywhere; }
     scroll-behavior: auto !important;
   }
 }
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+
+  --naf-bg: #EFEFEF;
+  --naf-surface: #FFFFFF;
+  --naf-text: #132436;
+  --naf-muted: #64748B;
+  --naf-border: #D1D5DB;
+  --naf-input: #FFFFFF;
+}
+
+:root.dark {
+  color-scheme: dark;
+
+  --naf-bg: #111318;
+  --naf-surface: #1C2029;
+  --naf-text: #F9FAFB;
+  --naf-muted: #A1A1AA;
+  --naf-border: #374151;
+  --naf-input: #252B36;
+}
+
+body {
+  background-color: var(--naf-bg);
+  color: var(--naf-text);
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
