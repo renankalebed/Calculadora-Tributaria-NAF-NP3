@@ -1,19 +1,48 @@
-import { useState, useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import { useNavigate } from "react-router-dom";
 import html2pdf from "html2pdf.js";
 import api from "../services/api";
 
+const ANO_TRIBUTARIO = 2026;
+const LIMITE_RENDA_MENSAL = 15000;
+
+function formatarMoeda(valor) {
+  return Number(valor ?? 0).toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+}
+
+function formatarPercentual(valor, casas = 2) {
+  if (valor === null || valor === undefined || valor === "") return "Não se aplica";
+  return `${(Number(valor) * 100).toLocaleString("pt-BR", {
+    minimumFractionDigits: casas,
+    maximumFractionDigits: casas,
+  })}%`;
+}
+
+function obterSiglaVencedora(melhorOpcao = "") {
+  if (melhorOpcao.includes("(PJ)")) return "PJ";
+  if (melhorOpcao.includes("(PF)")) return "PF";
+  return "EMPATE";
+}
+
 export default function Comparativo() {
+  const [profissoes, setProfissoes] = useState([]);
+  const [profissaoId, setProfissaoId] = useState("");
   const [renda, setRenda] = useState("");
-  const [custos, setCustos] = useState("");
+  const [custos, setCustos] = useState("0");
+  const [receita12m, setReceita12m] = useState("");
+  const [folha12m, setFolha12m] = useState("");
   const [erro, setErro] = useState("");
   const [resultado, setResultado] = useState(null);
+  const [carregandoProfissoes, setCarregandoProfissoes] = useState(true);
+  const [calculando, setCalculando] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
   const [showTooltipRenda, setShowTooltipRenda] = useState(false);
   const [showTooltipCustos, setShowTooltipCustos] = useState(false);
-  const [profissao, setProfissao] = useState("psicologo");
   const [mostrarEmail, setMostrarEmail] = useState(false);
   const [email, setEmail] = useState("");
   const [mensagemEnvio, setMensagemEnvio] = useState("");
@@ -22,10 +51,69 @@ export default function Comparativo() {
   const token = localStorage.getItem("token");
   const navigate = useNavigate();
 
+  const profissaoSelecionada = useMemo(
+    () => profissoes.find((item) => item.id === profissaoId) || null,
+    [profissoes, profissaoId]
+  );
+
+  // O serviço tributário usa exatamente a propriedade utilizaFatorR.
+  const utilizaFatorR = Boolean(profissaoSelecionada?.utilizaFatorR);
+
+  const siglaVencedora = resultado
+    ? obterSiglaVencedora(resultado.melhorOpcao)
+    : "";
+
   useEffect(() => {
     if (!token) {
       navigate("/");
+      return;
     }
+
+    let ativo = true;
+
+    async function carregarProfissoes() {
+      setCarregandoProfissoes(true);
+      setErro("");
+
+      try {
+        const response = await api.get("/api/profissoes");
+        const lista = Array.isArray(response.data)
+          ? response.data
+          : response.data?.profissoes || [];
+
+        if (!ativo) return;
+
+        setProfissoes(lista);
+
+        if (lista.length > 0) {
+          const psicologo = lista.find(
+            (item) =>
+              item.slug === "psicologo" ||
+              item.codigo === "PSICOLOGO"
+          );
+
+          setProfissaoId((atual) => atual || psicologo?.id || lista[0].id);
+        } else {
+          setErro("Nenhuma profissão foi encontrada no banco de dados.");
+        }
+      } catch (error) {
+        console.error("Erro ao carregar profissões:", error);
+        if (ativo) {
+          setErro(
+            error.response?.data?.error ||
+              "Não foi possível carregar as profissões. Verifique se o backend está funcionando."
+          );
+        }
+      } finally {
+        if (ativo) setCarregandoProfissoes(false);
+      }
+    }
+
+    carregarProfissoes();
+
+    return () => {
+      ativo = false;
+    };
   }, [token, navigate]);
 
   useEffect(() => {
@@ -34,87 +122,149 @@ export default function Comparativo() {
   }, []);
 
   const handleRendaChange = (e) => {
-    const valor = parseFloat(e.target.value);
-    if (valor > 15000) {
-      setErro("O valor máximo permitido é R$ 15.000,00");
-      setRenda(15000);
-    } else {
+    const valor = e.target.value;
+
+    if (valor === "") {
+      setRenda("");
       setErro("");
-      setRenda(e.target.value);
-    }
-  };
-
-  const calcularComparativo = async () => {
-    const rendaNum = parseFloat(renda);
-    const custosNum = parseFloat(custos);
-
-    if (isNaN(rendaNum) || isNaN(custosNum)) {
-      setResultado("Por favor, insira valores válidos.");
       return;
     }
 
+    const numero = Number(valor);
+
+    if (numero > LIMITE_RENDA_MENSAL) {
+      setRenda(String(LIMITE_RENDA_MENSAL));
+      setErro("O valor máximo permitido é R$ 15.000,00.");
+      return;
+    }
+
+    setRenda(valor);
+    setErro("");
+  };
+
+  const calcularComparativo = async () => {
+    setErro("");
+    setResultado(null);
+    setMensagemEnvio("");
+
+    if (!profissaoId) {
+      setErro("Selecione uma profissão.");
+      return;
+    }
+
+    const rendaNum = Number(renda);
+    const custosNum = custos === "" ? 0 : Number(custos);
+    const receita12mNum = Number(receita12m);
+    const folha12mNum = Number(folha12m);
+
+    if (!Number.isFinite(rendaNum) || rendaNum <= 0 || rendaNum > LIMITE_RENDA_MENSAL) {
+      setErro("Informe uma renda mensal maior que zero e de até R$ 15.000,00.");
+      return;
+    }
+
+    if (!Number.isFinite(custosNum) || custosNum < 0) {
+      setErro("Informe custos mensais válidos. O valor não pode ser negativo.");
+      return;
+    }
+
+    // O calculoService utiliza a receita acumulada para localizar a faixa do Simples,
+    // inclusive para profissões que não utilizam Fator R.
+    if (!Number.isFinite(receita12mNum) || receita12mNum <= 0) {
+      setErro("Informe a receita bruta acumulada dos últimos 12 meses.");
+      return;
+    }
+
+    if (
+      utilizaFatorR &&
+      (!Number.isFinite(folha12mNum) || folha12mNum < 0)
+    ) {
+      setErro("Informe a folha de pagamento dos últimos 12 meses, incluindo o pró-labore.");
+      return;
+    }
+
+    const dados = {
+      profissaoId,
+      rendaMensal: rendaNum,
+      custosMensais: custosNum,
+      receitaBruta12m: receita12mNum,
+      ano: ANO_TRIBUTARIO,
+    };
+
+    // Para profissões sem Fator R, o serviço não exige folha de pagamento.
+    if (utilizaFatorR) {
+      dados.folhaPagamento12m = folha12mNum;
+    }
+
+    setCalculando(true);
+
     try {
-      const response = await api.post("/calculos", {
-        tipoProfissao: profissao,
-        faturamento: rendaNum,
-        custos: custosNum,
-      });
+      const response = await api.post("/api/simulacoes", dados);
+      const simulacao = response.data?.simulacao;
 
-      const { impostoPF, impostoPJ, melhorOpcao, economiaMensal } =
-        response.data.calculo;
-      const basePF = rendaNum - custosNum;
-      let faixaPF = "Isento";
-      let parcelaDedutivel = 0;
-
-      if (basePF <= 2428.8) faixaPF = "Isento";
-      else if (basePF <= 2826.65) {
-        faixaPF = "7,5%";
-        parcelaDedutivel = 182.16;
-      } else if (basePF <= 3751.05) {
-        faixaPF = "15%";
-        parcelaDedutivel = 394.16;
-      } else if (basePF <= 4664.68) {
-        faixaPF = "22,5%";
-        parcelaDedutivel = 675.49;
-      } else {
-        faixaPF = "27,5%";
-        parcelaDedutivel = 908.73;
+      if (!simulacao) {
+        throw new Error("O backend não retornou os dados da simulação.");
       }
 
-      let aliquotaPJ = profissao === "advogado" ? "4,5%" : "6%";
-      const salario28 = rendaNum * 0.28;
-      const salarioMin = 1621;
-      const salarioBase = salario28 < salarioMin ? salarioMin : salario28;
-      const inss = salarioBase * 0.11;
-      const siglaVencedora = melhorOpcao.includes("PJ") ? "PJ" : "PF";
-
-      setResultado({
-        pf: {
-          base: basePF,
-          faixa: faixaPF,
-          parcelaDedutivel,
-          imposto: impostoPF,
-        },
-        pj: {
-          simples: rendaNum * (profissao === "advogado" ? 0.045 : 0.06),
-          aliquota: aliquotaPJ,
-          salarioBase,
-          inss,
-          total: impostoPJ,
-        },
-        maisVantajoso: melhorOpcao,
-        siglaVencedora,
-        diferenca: economiaMensal,
-      });
-
+      setResultado(simulacao);
       setMostrarEmail(false);
       setMensagemEnvio("");
     } catch (error) {
-      console.error("Erro ao salvar comparativo no banco:", error);
-      const mensagemErro =
-        error.response?.data?.error ||
-        "Erro ao processar o comparativo no servidor.";
-      setResultado(mensagemErro);
+      console.error("Erro ao gerar comparativo:", error);
+
+      if (error.response?.status === 401) {
+        setErro("Sua sessão expirou. Entre novamente no sistema.");
+        navigate("/");
+      } else {
+        setErro(
+          error.response?.data?.error ||
+            error.message ||
+            "Erro ao processar o comparativo no servidor."
+        );
+      }
+    } finally {
+      setCalculando(false);
+    }
+  };
+
+  const gerarPDF = async () => {
+    const elemento = document.getElementById("resultado-comparativo");
+
+    if (!elemento || !resultado) {
+      setErro("Não foi possível localizar o relatório para exportação.");
+      return;
+    }
+
+    setGerandoPdf(true);
+
+    const campoData = elemento.querySelector("#data-emissao");
+    const dataAnterior = campoData?.textContent;
+
+    if (campoData) {
+      campoData.textContent = new Intl.DateTimeFormat("pt-BR", {
+        dateStyle: "short",
+        timeStyle: "medium",
+      }).format(new Date());
+    }
+
+    try {
+      const nomeProfissao = (profissaoSelecionada?.slug || "profissao")
+        .replace(/[^a-z0-9-]/gi, "_");
+
+      const opcoes = {
+        margin: 10,
+        filename: `Comparativo_Tributario_${nomeProfissao}.pdf`,
+        image: { type: "jpeg", quality: 0.98 },
+        html2canvas: { scale: 2, useCORS: true },
+        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+      };
+
+      await html2pdf().set(opcoes).from(elemento).save();
+    } catch (error) {
+      console.error("Falha ao gerar PDF:", error);
+      setErro("Não foi possível gerar o PDF. Tente novamente.");
+    } finally {
+      if (campoData && dataAnterior) campoData.textContent = dataAnterior;
+      setGerandoPdf(false);
     }
   };
 
@@ -124,54 +274,27 @@ export default function Comparativo() {
       return;
     }
 
+    // A interface antiga apenas simulava o envio; não existe integração de e-mail
+    // no endpoint de simulações. Não informar ao usuário que o e-mail foi enviado.
     setMensagemEnvio(
-      `Resultados simulados e enviados para ${email} com sucesso!`,
+      "O envio por e-mail ainda não está conectado ao backend. Utilize a opção de baixar o PDF."
     );
-    setEmail("");
   };
 
-  const gerarPDF = async () => {
-    setGerandoPdf(true);
-    const elemento = document.getElementById("resultado-comparativo");
+  const linhasPF = resultado?.memoriaCalculo?.pf || [];
+  const linhasPJ = resultado?.memoriaCalculo?.pj || [];
+  const irpfLegal = resultado?.memoriaCalculo?.irpfLegalComplementar;
+  const transicao = resultado?.memoriaCalculo?.transicaoTributaria;
 
-    if (!elemento) {
-      console.error("Erro interno: A div do PDF não foi encontrada.");
-      setGerandoPdf(false);
-      return;
-    }
-
-    // DATA DA EXPORTAÇÃO
-    const campoData = elemento.querySelector("#data-emissao");
-    if (campoData) {
-      campoData.textContent = new Intl.DateTimeFormat("pt-BR", {
-        dateStyle: "short",
-        timeStyle: "medium",
-      }).format(new Date());
-    }
-
-    try {
-      const opcoes = {
-        margin: 10,
-        filename: `Comparativo_Tributario_${profissao}.pdf`,
-        image: { type: "jpeg", quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true },
-        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
-      };
-
-      await html2pdf().set(opcoes).from(elemento).save();
-    } catch (error) {
-      console.error("Falha ao processar o arquivo PDF:", error);
-    } finally {
-      setGerandoPdf(false);
-    }
-  };
+  const maiorImposto = resultado
+    ? Math.max(Number(resultado.impostoPF || 0), Number(resultado.impostoPJ || 0), 1)
+    : 1;
 
   return (
     <div className="flex min-h-screen flex-col bg-[#EFEFEF]">
       <Navbar />
 
       <main className="flex flex-grow flex-col items-center px-4 py-10">
-        {/* CABEÇALHO DA PÁGINA */}
         <div
           className={`mb-8 text-center transition-all duration-[700ms] ease-out delay-[200ms] ${
             isVisible ? "translate-y-0 opacity-100" : "translate-y-6 opacity-0"
@@ -180,582 +303,459 @@ export default function Comparativo() {
           <h1 className="mb-2 text-3xl font-bold text-[#132436]">
             Descubra onde você paga menos impostos
           </h1>
-          <p className="mx-auto max-w-xl font-medium text-[#B2B2B2]">
-            Preencha os dados abaixo e o sistema fará um raio-x completo
-            comparando o regime como Autônomo (PF) e como Empresa (PJ).
+          <p className="mx-auto max-w-2xl font-medium text-[#777777]">
+            Informe seus dados e compare a tributação como Autônomo (PF) e como
+            Empresa (PJ), utilizando os parâmetros cadastrados no sistema.
           </p>
         </div>
 
-        {/* CONTAINER DOS INPUTS */}
         <div
-          className={`w-full max-w-4xl rounded-3xl border border-[#e5e7eb] bg-white shadow-xl transition-all duration-[700ms] ease-out delay-[400ms] ${
+          className={`w-full max-w-5xl rounded-3xl border border-[#e5e7eb] bg-white shadow-xl transition-all duration-[700ms] ease-out delay-[400ms] ${
             isVisible ? "translate-y-0 opacity-100" : "translate-y-6 opacity-0"
           }`}
         >
-          <div className="grid grid-cols-1 items-end gap-6 p-6 md:grid-cols-3 md:p-8">
+          <div className="grid grid-cols-1 items-end gap-6 p-6 md:grid-cols-2 md:p-8">
             <div className="w-full">
-              <label className="mb-2 block text-sm font-medium text-[#132436]">
-                Sua Profissão
+              <label
+                htmlFor="profissao"
+                className="mb-2 block text-sm font-medium text-[#132436]"
+              >
+                Sua profissão
               </label>
               <select
-                value={profissao}
-                onChange={(e) => setProfissao(e.target.value)}
-                className="w-full cursor-pointer rounded-xl border border-[#d1d5db] px-4 py-3 outline-none transition focus:ring-2 focus:ring-[#CD371F]"
+                id="profissao"
+                value={profissaoId}
+                onChange={(e) => {
+                  setProfissaoId(e.target.value);
+                  setResultado(null);
+                  setErro("");
+                }}
+                disabled={carregandoProfissoes || profissoes.length === 0}
+                className="w-full cursor-pointer rounded-xl border border-[#d1d5db] px-4 py-3 outline-none transition focus:ring-2 focus:ring-[#CD371F] disabled:bg-gray-100"
               >
-                <option value="psicologo">Psicólogo(a)</option>
-                <option value="arquiteto">Arquiteto(a)</option>
-                <option value="advogado">Advogado(a)</option>
+                {carregandoProfissoes && <option value="">Carregando profissões...</option>}
+                {!carregandoProfissoes && profissoes.length === 0 && (
+                  <option value="">Nenhuma profissão disponível</option>
+                )}
+                {profissoes.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.nome}
+                  </option>
+                ))}
               </select>
             </div>
 
             <div className="w-full">
               <div className="relative mb-2 flex items-center gap-1">
-                <label className="text-sm font-medium text-[#132436]">
-                  Renda Mensal (R$)
+                <label htmlFor="renda-mensal" className="text-sm font-medium text-[#132436]">
+                  Renda mensal (R$)
                 </label>
                 <button
                   type="button"
-                  className="cursor-help text-[#9ca3af] focus:outline-none hover:text-[#132436]"
+                  aria-label="Informação sobre renda mensal"
+                  className="cursor-help text-[#9ca3af] hover:text-[#132436]"
                   onMouseEnter={() => setShowTooltipRenda(true)}
                   onMouseLeave={() => setShowTooltipRenda(false)}
+                  onFocus={() => setShowTooltipRenda(true)}
+                  onBlur={() => setShowTooltipRenda(false)}
                 >
-                  <svg
-                    className="h-4 w-4"
-                    fill="currentColor"
-                    viewBox="0 0 20 20"
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
+                  <span className="text-sm font-bold">ⓘ</span>
                 </button>
                 {showTooltipRenda && (
                   <div className="absolute left-full top-[-0.5rem] z-10 ml-2 w-64 rounded-xl border border-[#e5e7eb] bg-[#132436] p-3 text-sm text-white shadow-lg">
-                    Sua receita bruta total prevista para o mês.
+                    Valor bruto recebido mensalmente pela atividade profissional.
                   </div>
                 )}
               </div>
               <input
+                id="renda-mensal"
                 type="number"
+                min="0.01"
+                max={LIMITE_RENDA_MENSAL}
+                step="0.01"
                 value={renda}
                 onChange={handleRendaChange}
-                max="15000"
-                placeholder="Ex: 5000"
+                placeholder="Ex.: 5000"
                 className="w-full rounded-xl border border-[#d1d5db] px-4 py-3 outline-none transition focus:ring-2 focus:ring-[#CD371F]"
               />
-              {erro && (
-                <p className="absolute mt-1 text-xs font-medium text-[#CD371F]">
-                  {erro}
-                </p>
-              )}
             </div>
 
             <div className="w-full">
               <div className="relative mb-2 flex items-center gap-1">
-                <label className="text-sm font-medium text-[#132436]">
-                  Custos Dedutíveis (R$)
+                <label htmlFor="custos-mensais" className="text-sm font-medium text-[#132436]">
+                  Custos mensais (R$)
                 </label>
                 <button
                   type="button"
-                  className="cursor-help text-[#9ca3af] focus:outline-none hover:text-[#132436]"
+                  aria-label="Informação sobre custos mensais"
+                  className="cursor-help text-[#9ca3af] hover:text-[#132436]"
                   onMouseEnter={() => setShowTooltipCustos(true)}
                   onMouseLeave={() => setShowTooltipCustos(false)}
+                  onFocus={() => setShowTooltipCustos(true)}
+                  onBlur={() => setShowTooltipCustos(false)}
                 >
-                  <svg
-                    className="h-4 w-4"
-                    fill="currentColor"
-                    viewBox="0 0 20 20"
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
+                  <span className="text-sm font-bold">ⓘ</span>
                 </button>
                 {showTooltipCustos && (
                   <div className="absolute right-full top-[-0.5rem] z-10 mr-2 w-64 rounded-xl border border-[#e5e7eb] bg-[#132436] p-3 text-sm text-white shadow-lg">
-                    Despesas do seu negócio (aluguel, internet, etc). Usado
-                    apenas para abater a base da PF.
+                    Despesas mensais informadas para a atividade. O cenário
+                    complementar considera esses custos como dedutíveis.
                   </div>
                 )}
               </div>
               <input
+                id="custos-mensais"
                 type="number"
+                min="0"
+                step="0.01"
                 value={custos}
                 onChange={(e) => setCustos(e.target.value)}
-                placeholder="Ex: 800"
+                placeholder="Ex.: 800"
                 className="w-full rounded-xl border border-[#d1d5db] px-4 py-3 outline-none transition focus:ring-2 focus:ring-[#CD371F]"
               />
             </div>
+
+            <div className="w-full">
+              <label htmlFor="receita-12m" className="mb-2 block text-sm font-medium text-[#132436]">
+                Receita bruta dos últimos 12 meses (R$)
+              </label>
+              <input
+                id="receita-12m"
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={receita12m}
+                onChange={(e) => setReceita12m(e.target.value)}
+                placeholder="Ex.: 120000"
+                className="w-full rounded-xl border border-[#d1d5db] px-4 py-3 outline-none transition focus:ring-2 focus:ring-[#CD371F]"
+              />
+              <p className="mt-1 text-xs text-[#6b7280]">
+                Necessária para identificar a faixa e a alíquota efetiva do Simples Nacional.
+              </p>
+            </div>
+
+            {utilizaFatorR && (
+              <div className="w-full md:col-span-2">
+                <label htmlFor="folha-12m" className="mb-2 block text-sm font-medium text-[#132436]">
+                  Folha de pagamento dos últimos 12 meses (R$)
+                </label>
+                <input
+                  id="folha-12m"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={folha12m}
+                  onChange={(e) => setFolha12m(e.target.value)}
+                  placeholder="Inclua salários e pró-labore. Ex.: 33600"
+                  className="w-full rounded-xl border border-[#d1d5db] px-4 py-3 outline-none transition focus:ring-2 focus:ring-[#CD371F]"
+                />
+                <p className="mt-1 text-xs text-[#6b7280]">
+                  O backend calculará o Fator R dividindo a folha acumulada pela receita bruta acumulada.
+                </p>
+              </div>
+            )}
+
+            {profissaoSelecionada && (
+              <div className="rounded-xl bg-[#f8fafc] p-4 text-sm text-[#475569] md:col-span-2">
+                <strong className="text-[#132436]">Regra aplicada:</strong>{" "}
+                {utilizaFatorR
+                  ? "Esta profissão utiliza Fator R. O enquadramento será calculado pelo backend."
+                  : `Esta profissão não utiliza Fator R. O anexo principal cadastrado é ${profissaoSelecionada.anexoPrincipal || "definido pelos parâmetros do sistema"}.`}
+              </div>
+            )}
           </div>
 
           <div className="px-6 pb-8 md:px-8">
             <button
               onClick={calcularComparativo}
-              className="w-full cursor-pointer rounded-xl bg-[#CD371F] py-4 text-lg font-bold text-white shadow-md transition-all duration-[400ms] ease-out hover:scale-[1.01] hover:bg-[#a62b18]"
+              disabled={calculando || carregandoProfissoes || !profissaoId}
+              className="w-full cursor-pointer rounded-xl bg-[#CD371F] py-4 text-lg font-bold text-white shadow-md transition-all duration-[400ms] ease-out hover:scale-[1.01] hover:bg-[#a62b18] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Analisar Vantagem Tributária
+              {calculando ? "Calculando..." : "Analisar vantagem tributária"}
             </button>
+            {erro && (
+              <p role="alert" className="mt-4 text-center text-sm font-medium text-[#CD371F]">
+                {erro}
+              </p>
+            )}
           </div>
 
-          {/* ÁREA DE RESULTADOS E PDF */}
-          {resultado && typeof resultado === "string" ? (
-            <p className="pb-8 text-center font-medium text-[#CD371F]">
-              {resultado}
-            </p>
-          ) : (
-            resultado && (
-              <div className="rounded-b-3xl border-t border-[#e5e7eb] bg-[#f9fafb]">
-                <div
-                  id="resultado-comparativo"
-                  className="bg-[#ffffff] p-6 md:p-8"
+          {resultado && (
+            <div className="rounded-b-3xl border-t border-[#e5e7eb] bg-[#f9fafb]">
+              <div id="resultado-comparativo" className="bg-white p-6 md:p-8">
+                <header className="mb-8 border-b-2 border-[#132436] pb-5 text-center">
+                  <p className="font-bold">NAF — Núcleo de Apoio Contábil e Fiscal</p>
+                  <p>Universidade Christus</p>
+                  <h2 className="mt-4 text-xl font-bold">
+                    Comparativo de Tributação — Pessoa Física e Pessoa Jurídica
+                  </h2>
+                  <p className="mt-2 text-sm text-[#4b5563]">
+                    Profissão: {resultado.tipoProfissao || profissaoSelecionada?.nome}
+                  </p>
+                  <p className="text-sm text-[#4b5563]">
+                    Ano-calendário: {resultado.ano || ANO_TRIBUTARIO}
+                  </p>
+                  <p className="mt-2 text-sm text-[#4b5563]">
+                    Emitido em: <span id="data-emissao">Será preenchido ao gerar o PDF</span>
+                  </p>
+                </header>
+
+                <section
+                  className="mb-8 rounded-2xl border-2 p-6 text-center shadow-sm"
+                  style={{
+                    borderColor: siglaVencedora === "PJ" ? "#22c55e" : siglaVencedora === "PF" ? "#3b82f6" : "#d1d5db",
+                    backgroundColor: siglaVencedora === "PJ" ? "#f0fdf4" : siglaVencedora === "PF" ? "#eff6ff" : "#f9fafb",
+                  }}
                 >
-                  {/* CABEÇALHO DO RELATÓRIO */}
-                  <header className="mb-8 border-b-2 border-[#132436] pb-5 text-center">
-                    <p className="font-bold">
-                      NAF — Núcleo de Apoio Contábil e Fiscal
-                    </p>
-                    <p>Universidade Christus</p>
-                    <h2 className="mt-4 text-xl font-bold">
-                      Comparativo de Tributação — Pessoa Física e Pessoa
-                      Jurídica
-                    </h2>
-                    <p className="mt-2 text-sm text-[#4b5563]">
-                      Emitido em:{" "}
-                      <span id="data-emissao">
-                        Será preenchido ao gerar o PDF
-                      </span>
-                    </p>
-                  </header>
+                  <h3 className="mb-1 text-xl font-bold text-[#1f2937]">
+                    Resultado do comparativo:
+                  </h3>
+                  <p className="mb-2 text-3xl font-extrabold text-[#132436]">
+                    {resultado.melhorOpcao}
+                  </p>
+                  <p className="font-medium text-[#374151]">
+                    Diferença estimada de renda líquida:{" "}
+                    <strong>{formatarMoeda(resultado.economiaMensal)}</strong> por mês.
+                  </p>
+                </section>
 
-                  <div
-                    className="mb-8 rounded-2xl border-2 p-6 text-center shadow-sm"
-                    style={{
-                      borderColor:
-                        resultado.siglaVencedora === "PJ"
-                          ? "#22c55e"
-                          : "#3b82f6",
-                      backgroundColor:
-                        resultado.siglaVencedora === "PJ"
-                          ? "#f0fdf4"
-                          : "#eff6ff",
-                    }}
-                  >
-                    <h3 className="mb-1 text-xl font-bold text-[#1f2937]">
-                      A melhor opção para você é:
-                    </h3>
-                    <p
-                      className="mb-2 text-3xl font-extrabold"
-                      style={{
-                        color:
-                          resultado.siglaVencedora === "PJ"
-                            ? "#16a34a"
-                            : "#2563eb",
-                      }}
-                    >
-                      {resultado.maisVantajoso}
-                    </p>
-                    <p className="font-medium text-[#374151]">
-                      Atuando como {resultado.siglaVencedora}, você tem uma{" "}
-                      <span className="font-bold underline decoration-2">
-                        economia de R$ {resultado.diferenca.toFixed(2)}
-                      </span>{" "}
-                      todos os meses.
-                    </p>
-
-                    {/* GRÁFICO COMPARATIVO */}
-                    <section className="my-8">
-                      <h3 className="mb-4 text-center font-bold text-[#132436]">
-                        Comparação dos custos mensais
-                      </h3>
-                      {[
-                        {
-                          nome: "Pessoa Física (PF)",
-                          valor: resultado.pf.imposto,
-                          cor: "#3b82f6",
-                        },
-                        {
-                          nome: "Pessoa Jurídica (PJ)",
-                          valor: resultado.pj.total,
-                          cor: "#16a34a",
-                        },
-                      ].map((item) => {
-                        const maiorValor = Math.max(
-                          resultado.pf.imposto,
-                          resultado.pj.total,
-                          1,
-                        );
-                        const largura = (item.valor / maiorValor) * 100;
-
-                        return (
-                          <div key={item.nome} className="mb-4">
-                            <div className="mb-1 flex justify-between text-sm">
-                              <span className="font-semibold">{item.nome}</span>
-                              <span>
-                                {item.valor.toLocaleString("pt-BR", {
-                                  style: "currency",
-                                  currency: "BRL",
-                                })}
-                              </span>
-                            </div>
-                            <div className="h-6 w-full rounded bg-[#e5e7eb]">
-                              <div
-                                style={{
-                                  width: `${largura}%`,
-                                  height: "100%",
-                                  backgroundColor: item.cor,
-                                  borderRadius: "4px",
-                                }}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </section>
-
-                    {/* TABELA MEMÓRIA DE CÁLCULO */}
-                    <section className="my-8">
-                      <h3 className="mb-4 text-center font-bold text-[#132436]">
-                        Memória de cálculo
-                      </h3>
-                      <div className="overflow-x-auto">
-                        <table className="w-full border-collapse text-left text-sm">
-                          <thead>
-                            <tr className="bg-[#f3f4f6]">
-                              <th className="border border-[#d1d5db] p-2">
-                                Regime
-                              </th>
-                              <th className="border border-[#d1d5db] p-2">
-                                Tributo
-                              </th>
-                              <th className="border border-[#d1d5db] p-2">
-                                Base de cálculo
-                              </th>
-                              <th className="border border-[#d1d5db] p-2">
-                                Alíquota/faixa
-                              </th>
-                              <th className="border border-[#d1d5db] p-2">
-                                Valor
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <tr>
-                              <td className="border border-[#d1d5db] p-2">
-                                PF
-                              </td>
-                              <td className="border border-[#d1d5db] p-2">
-                                IRPF
-                              </td>
-                              <td className="border border-[#d1d5db] p-2">
-                                {resultado.pf.base.toLocaleString("pt-BR", {
-                                  style: "currency",
-                                  currency: "BRL",
-                                })}
-                              </td>
-                              <td className="border border-[#d1d5db] p-2">
-                                {resultado.pf.faixa}
-                              </td>
-                              <td className="border border-[#d1d5db] p-2">
-                                {resultado.pf.imposto.toLocaleString("pt-BR", {
-                                  style: "currency",
-                                  currency: "BRL",
-                                })}
-                              </td>
-                            </tr>
-                            <tr>
-                              <td className="border border-[#d1d5db] p-2">
-                                PJ
-                              </td>
-                              <td className="border border-[#d1d5db] p-2">
-                                Simples Nacional
-                              </td>
-                              <td className="border border-[#d1d5db] p-2">
-                                {Number(renda).toLocaleString("pt-BR", {
-                                  style: "currency",
-                                  currency: "BRL",
-                                })}
-                              </td>
-                              <td className="border border-[#d1d5db] p-2">
-                                {resultado.pj.aliquota}
-                              </td>
-                              <td className="border border-[#d1d5db] p-2">
-                                {resultado.pj.simples.toLocaleString("pt-BR", {
-                                  style: "currency",
-                                  currency: "BRL",
-                                })}
-                              </td>
-                            </tr>
-                            <tr>
-                              <td className="border border-[#d1d5db] p-2">
-                                PJ
-                              </td>
-                              <td className="border border-[#d1d5db] p-2">
-                                INSS sobre pró-labore
-                              </td>
-                              <td className="border border-[#d1d5db] p-2">
-                                {resultado.pj.salarioBase.toLocaleString(
-                                  "pt-BR",
-                                  {
-                                    style: "currency",
-                                    currency: "BRL",
-                                  },
-                                )}
-                              </td>
-                              <td className="border border-[#d1d5d5] p-2">
-                                11%
-                              </td>
-                              <td className="border border-[#d1d5d5] p-2">
-                                {resultado.pj.inss.toLocaleString("pt-BR", {
-                                  style: "currency",
-                                  currency: "BRL",
-                                })}
-                              </td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                    </section>
-
-                    {/* AVISO LEGAL FIM DO RELATÓRIO */}
-                    <p className="mt-8 border-t border-[#e5e7eb] pt-4 text-xs leading-relaxed text-[#4b5563]">
-                      Os valores apresentados são estimativas e podem variar de
-                      acordo com as condições específicas de cada contribuinte e
-                      a legislação aplicável. Este relatório tem finalidade de
-                      simulação e não substitui uma análise tributária oficial.
-                    </p>
-                  </div>
-
-                  <div
-                    style={{ breakInside: "avoid", pageBreakInside: "avoid" }}
-                  >
-                    <h4 className="mb-4 text-center text-sm font-bold uppercase tracking-wider text-[#132436]">
-                      Resumo Detalhado dos Cálculos
-                    </h4>
-
-                    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-                      <div
-                        className="rounded-xl border-2 p-5 shadow-md"
-                        style={{
-                          borderColor:
-                            resultado.siglaVencedora === "PF"
-                              ? "#3b82f6"
-                              : "#e5e7eb",
-                          backgroundColor:
-                            resultado.siglaVencedora === "PF"
-                              ? "#ffffff"
-                              : "#f3f4f6",
-                          opacity: resultado.siglaVencedora === "PF" ? 1 : 0.7,
-                        }}
-                      >
-                        <h3 className="mb-4 flex items-center justify-between border-b border-[#e5e7eb] pb-2 text-xl font-bold text-[#132436]">
-                          Pessoa Física (PF){" "}
-                          {resultado.siglaVencedora === "PF" && (
-                            <span className="rounded-full bg-[#eff6ff] px-2 py-1 text-xs uppercase text-[#1d4ed8]">
-                              Recomendado
-                            </span>
-                          )}
-                        </h3>
-                        <div className="space-y-3 text-sm text-[#374151]">
-                          <div className="flex justify-between">
-                            <span>Base de Cálculo:</span>
-                            <span className="font-semibold">
-                              R$ {resultado.pf.base.toFixed(2)}
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span>Faixa IRPF:</span>
-                            <span className="font-semibold">
-                              {resultado.pf.faixa}
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span>Dedução Permitida:</span>
-                            <span className="font-semibold text-[#16a34a]">
-                              - R$ {resultado.pf.parcelaDedutivel.toFixed(2)}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="mt-5 flex items-end justify-between border-t border-[#e5e7eb] pt-3">
-                          <span className="font-bold text-[#132436]">
-                            Custo Mensal:
-                          </span>
-                          <span className="text-2xl font-black text-[#CD371F]">
-                            R$ {resultado.pf.imposto.toFixed(2)}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div
-                        className="rounded-xl border-2 p-5 shadow-md"
-                        style={{
-                          borderColor:
-                            resultado.siglaVencedora === "PJ"
-                              ? "#22c55e"
-                              : "#e5e7eb",
-                          backgroundColor:
-                            resultado.siglaVencedora === "PJ"
-                              ? "#ffffff"
-                              : "#f3f4f6",
-                          opacity: resultado.siglaVencedora === "PJ" ? 1 : 0.7,
-                        }}
-                      >
-                        <h3 className="mb-4 flex items-center justify-between border-b border-[#e5e7eb] pb-2 text-xl font-bold text-[#132436]">
-                          Pessoa Jurídica (PJ){" "}
-                          {resultado.siglaVencedora === "PJ" && (
-                            <span className="rounded-full bg-[#f0fdf4] px-2 py-1 text-xs uppercase text-[#15803d]">
-                              Recomendado
-                            </span>
-                          )}
-                        </h3>
-                        <div className="space-y-3 text-sm text-[#374151]">
-                          <div className="flex justify-between">
-                            <span>Simples ({resultado.pj.aliquota}):</span>
-                            <span className="font-semibold">
-                              R$ {resultado.pj.simples.toFixed(2)}
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span>Pró-labore base:</span>
-                            <span className="font-semibold">
-                              R$ {resultado.pj.salarioBase.toFixed(2)}
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span>INSS Mensal (11%):</span>
-                            <span className="font-semibold">
-                              R$ {resultado.pj.inss.toFixed(2)}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="mt-5 flex items-end justify-between border-t border-[#e5e7eb] pt-3">
-                          <span className="font-bold text-[#132436]">
-                            Custo Mensal:
-                          </span>
-                          <span className="text-2xl font-black text-[#CD371F]">
-                            R$ {resultado.pj.total.toFixed(2)}
-                          </span>
-                        </div>
-                      </div>
+                <section className="mb-8 rounded-2xl border border-[#e5e7eb] p-5">
+                  <h3 className="mb-4 text-center font-bold text-[#132436]">
+                    Enquadramento tributário
+                  </h3>
+                  <div className="grid grid-cols-1 gap-4 text-center sm:grid-cols-3">
+                    <div className="rounded-xl bg-[#f8fafc] p-4">
+                      <p className="text-sm text-[#64748b]">Fator R</p>
+                      <p className="mt-1 text-xl font-bold text-[#132436]">
+                        {resultado.fatorR == null ? "Não se aplica" : formatarPercentual(resultado.fatorR)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-[#f8fafc] p-4">
+                      <p className="text-sm text-[#64748b]">Anexo aplicado</p>
+                      <p className="mt-1 text-xl font-bold text-[#132436]">
+                        {resultado.anexoAplicado || "—"}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-[#f8fafc] p-4">
+                      <p className="text-sm text-[#64748b]">Alíquota efetiva PJ</p>
+                      <p className="mt-1 text-xl font-bold text-[#132436]">
+                        {formatarPercentual(resultado.aliquotaEfetiva)}
+                      </p>
                     </div>
                   </div>
-                </div>
+                </section>
 
-                <div className="flex flex-col gap-4 border-t border-[#e5e7eb] px-6 pb-8 pt-4 md:px-8">
-                  <button
-                    onClick={gerarPDF}
-                    disabled={gerandoPdf}
-                    className={`flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#132436] py-3 font-bold text-white shadow-md transition-all duration-[400ms] ${
-                      gerandoPdf
-                        ? "cursor-wait opacity-70"
-                        : "hover:-translate-y-1 hover:bg-[#0c1825]"
-                    }`}
-                  >
-                    <svg
-                      className={`h-5 w-5 ${gerandoPdf ? "animate-bounce" : ""}`}
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2"
-                        d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-                      />
-                    </svg>
-                    {gerandoPdf
-                      ? "Processando e Baixando PDF..."
-                      : "Baixar Relatório Oficial em PDF"}
-                  </button>
+                <section className="my-8">
+                  <h3 className="mb-4 text-center font-bold text-[#132436]">
+                    Comparação dos impostos mensais
+                  </h3>
 
-                  <div className="mt-2 text-center">
-                    <button
-                      onClick={() => setMostrarEmail(!mostrarEmail)}
-                      className="cursor-pointer border-none bg-transparent text-sm font-bold text-[#6b7280] underline transition-colors hover:text-[#132436]"
-                    >
-                      Deseja enviar os resultados para o seu e-mail?
-                    </button>
-                  </div>
-
-                  {mostrarEmail && (
-                    <div className="mt-2 space-y-3 rounded-xl border border-[#d1d5db] bg-white p-4 shadow-sm">
-                      <label className="block text-sm font-medium text-[#132436]">
-                        Qual e-mail deve receber a simulação?
-                      </label>
-                      <div className="flex flex-col gap-2 sm:flex-row">
-                        <input
-                          type="email"
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder="contato@exemplo.com"
-                          className="flex-grow rounded-xl border border-[#d1d5db] px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-[#132436]"
-                        />
-                        <button
-                          onClick={enviarEmail}
-                          className="cursor-pointer rounded-xl bg-[#CD371F] px-6 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-[#a62b18]"
-                        >
-                          Enviar Agora
-                        </button>
+                  {[
+                    { nome: "Pessoa Física (PF)", valor: Number(resultado.impostoPF || 0), cor: "#3b82f6" },
+                    { nome: "Pessoa Jurídica (PJ)", valor: Number(resultado.impostoPJ || 0), cor: "#16a34a" },
+                  ].map((item) => (
+                    <div key={item.nome} className="mb-4">
+                      <div className="mb-1 flex justify-between gap-3 text-sm">
+                        <span className="font-semibold">{item.nome}</span>
+                        <span>{formatarMoeda(item.valor)}</span>
                       </div>
-                      {mensagemEnvio && (
-                        <p className="text-sm font-bold text-green-600">
-                          {mensagemEnvio}
-                        </p>
+                      <div className="h-6 w-full rounded bg-[#e5e7eb]">
+                        <div
+                          style={{
+                            width: `${Math.max(0, (item.valor / maiorImposto) * 100)}%`,
+                            height: "100%",
+                            backgroundColor: item.cor,
+                            borderRadius: "4px",
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </section>
+
+                <section className="my-8">
+                  <h3 className="mb-4 text-center font-bold text-[#132436]">
+                    Memória de cálculo retornada pelo backend
+                  </h3>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-left text-sm">
+                      <thead>
+                        <tr className="bg-[#f3f4f6]">
+                          <th className="border border-[#d1d5db] p-2">Regime</th>
+                          <th className="border border-[#d1d5db] p-2">Tributo</th>
+                          <th className="border border-[#d1d5db] p-2">Base de cálculo</th>
+                          <th className="border border-[#d1d5db] p-2">Alíquota</th>
+                          <th className="border border-[#d1d5db] p-2">Valor</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {linhasPF.map((linha, index) => (
+                          <tr key={`pf-${index}`}>
+                            <td className="border border-[#d1d5db] p-2">PF</td>
+                            <td className="border border-[#d1d5db] p-2">{linha.tributo}</td>
+                            <td className="border border-[#d1d5db] p-2">{formatarMoeda(linha.baseCalculo)}</td>
+                            <td className="border border-[#d1d5db] p-2">{formatarPercentual(linha.aliquota)}</td>
+                            <td className="border border-[#d1d5db] p-2">{formatarMoeda(linha.valor)}</td>
+                          </tr>
+                        ))}
+                        {linhasPJ.map((linha, index) => (
+                          <tr key={`pj-${index}`}>
+                            <td className="border border-[#d1d5db] p-2">PJ</td>
+                            <td className="border border-[#d1d5db] p-2">
+                              {linha.tributo}
+                              {linha.anexo ? ` — Anexo ${linha.anexo}` : ""}
+                            </td>
+                            <td className="border border-[#d1d5db] p-2">{formatarMoeda(linha.baseCalculo)}</td>
+                            <td className="border border-[#d1d5db] p-2">{formatarPercentual(linha.aliquota)}</td>
+                            <td className="border border-[#d1d5db] p-2">{formatarMoeda(linha.valor)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+
+                <section className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                  <div className="rounded-xl border-2 border-[#e5e7eb] p-5">
+                    <h3 className="mb-4 border-b border-[#e5e7eb] pb-2 text-xl font-bold text-[#132436]">
+                      Pessoa Física (PF)
+                    </h3>
+                    <div className="space-y-3 text-sm text-[#374151]">
+                      <div className="flex justify-between gap-3">
+                        <span>Impostos totais:</span>
+                        <strong>{formatarMoeda(resultado.impostoPF)}</strong>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <span>Renda líquida:</span>
+                        <strong>{formatarMoeda(resultado.rendaLiquidaPF)}</strong>
+                      </div>
+                      {irpfLegal && (
+                        <div className="border-t border-[#e5e7eb] pt-3">
+                          <p className="mb-2 font-semibold">Cenário legal complementar do IRPF</p>
+                          <div className="flex justify-between gap-3">
+                            <span>Imposto original:</span>
+                            <strong>{formatarMoeda(irpfLegal.impostoOriginal)}</strong>
+                          </div>
+                          <div className="flex justify-between gap-3">
+                            <span>Redutor:</span>
+                            <strong>{formatarMoeda(irpfLegal.redutor)}</strong>
+                          </div>
+                          <div className="flex justify-between gap-3">
+                            <span>IRPF após redutor:</span>
+                            <strong>{formatarMoeda(irpfLegal.valor)}</strong>
+                          </div>
+                        </div>
                       )}
                     </div>
-                  )}
-                </div>
-
-                <div className="rounded-b-3xl border-t border-[#e5e7eb] bg-white px-6 pb-8 pt-6 md:px-8">
-                  <div className="mb-4 text-center">
-                    <h4 className="flex items-center justify-center gap-2 text-sm font-bold uppercase tracking-wider text-[#132436]">
-                      <svg
-                        className="h-5 w-5 text-[#CD371F]"
-                        fill="currentColor"
-                        viewBox="0 0 20 20"
-                      >
-                        <path
-                          fillRule="evenodd"
-                          d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z"
-                          clipRule="evenodd"
-                        />
-                      </svg>
-                      Conteúdo Recomendado Para Você
-                    </h4>
-                    <p className="text-sm text-[#6b7280]">
-                      Separamos este vídeo do Sebrae para te ajudar a entender
-                      melhor o regime {resultado.siglaVencedora}.
-                    </p>
                   </div>
 
-                  <div className="mx-auto aspect-video w-full max-w-2xl overflow-hidden rounded-xl border border-[#e5e7eb] shadow-lg">
-                    {resultado.siglaVencedora === "PJ" ? (
-                      <iframe
-                        className="h-full w-full"
-                        src="https://www.youtube.com/embed/yMlNDLDlk2c"
-                        title="Como funciona o Simples Nacional"
-                        frameBorder="0"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
+                  <div className="rounded-xl border-2 border-[#e5e7eb] p-5">
+                    <h3 className="mb-4 border-b border-[#e5e7eb] pb-2 text-xl font-bold text-[#132436]">
+                      Pessoa Jurídica (PJ)
+                    </h3>
+                    <div className="space-y-3 text-sm text-[#374151]">
+                      <div className="flex justify-between gap-3">
+                        <span>Simples Nacional:</span>
+                        <strong>{formatarMoeda(resultado.simplesNacional)}</strong>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <span>Anexo aplicado:</span>
+                        <strong>{resultado.anexoAplicado || "—"}</strong>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <span>Alíquota efetiva:</span>
+                        <strong>{formatarPercentual(resultado.aliquotaEfetiva)}</strong>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <span>Impostos totais:</span>
+                        <strong>{formatarMoeda(resultado.impostoPJ)}</strong>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <span>Renda líquida:</span>
+                        <strong>{formatarMoeda(resultado.rendaLiquidaPJ)}</strong>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                {transicao && (
+                  <section className="mt-6 rounded-xl border border-[#e5e7eb] p-5">
+                    <h3 className="mb-2 font-bold text-[#132436]">
+                      Transição CBS e IBS — informação complementar
+                    </h3>
+                    <p className="mb-3 text-xs leading-relaxed text-[#64748b]">
+                      {transicao.observacao}
+                    </p>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="rounded-lg bg-[#f8fafc] p-3 text-sm">
+                        <strong>CBS:</strong>{" "}
+                        {formatarPercentual(transicao.cbs?.aliquota)} —{" "}
+                        {formatarMoeda(transicao.cbs?.valorIlustrativo)}
+                      </div>
+                      <div className="rounded-lg bg-[#f8fafc] p-3 text-sm">
+                        <strong>IBS:</strong>{" "}
+                        {formatarPercentual(transicao.ibs?.aliquota)} —{" "}
+                        {formatarMoeda(transicao.ibs?.valorIlustrativo)}
+                      </div>
+                    </div>
+                  </section>
+                )}
+
+                <p className="mt-8 border-t border-[#e5e7eb] pt-4 text-xs leading-relaxed text-[#4b5563]">
+                  Os valores apresentados são estimativas baseadas nos parâmetros
+                  tributários cadastrados no sistema. O resultado tem finalidade
+                  acadêmica e informativa e não substitui uma análise contábil ou
+                  tributária individualizada. Consulte um profissional habilitado
+                  antes de tomar decisões fiscais.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-4 border-t border-[#e5e7eb] px-6 pb-8 pt-4 md:px-8">
+                <button
+                  onClick={gerarPDF}
+                  disabled={gerandoPdf}
+                  className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#132436] py-3 font-bold text-white shadow-md transition-all duration-[400ms] hover:-translate-y-1 hover:bg-[#0c1825] disabled:cursor-wait disabled:opacity-70"
+                >
+                  {gerandoPdf ? "Processando PDF..." : "Baixar relatório em PDF"}
+                </button>
+
+                <div className="mt-2 text-center">
+                  <button
+                    onClick={() => setMostrarEmail(!mostrarEmail)}
+                    className="cursor-pointer border-none bg-transparent text-sm font-bold text-[#6b7280] underline transition-colors hover:text-[#132436]"
+                  >
+                    Deseja receber informações sobre o envio por e-mail?
+                  </button>
+                </div>
+
+                {mostrarEmail && (
+                  <div className="mt-2 space-y-3 rounded-xl border border-[#d1d5db] bg-white p-4 shadow-sm">
+                    <label htmlFor="email-relatorio" className="block text-sm font-medium text-[#132436]">
+                      E-mail
+                    </label>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input
+                        id="email-relatorio"
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="contato@exemplo.com"
+                        className="flex-grow rounded-xl border border-[#d1d5db] px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-[#132436]"
                       />
-                    ) : (
-                      <iframe
-                        className="h-full w-full"
-                        src="https://www.youtube.com/embed/QtPQq3di4xI"
-                        title="Como fazer o Carnê-Leão e Livro Caixa"
-                        frameBorder="0"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
-                      />
+                      <button
+                        onClick={enviarEmail}
+                        className="cursor-pointer rounded-xl bg-[#CD371F] px-6 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-[#a62b18]"
+                      >
+                        Verificar disponibilidade
+                      </button>
+                    </div>
+                    {mensagemEnvio && (
+                      <p className="text-sm font-bold text-[#6b7280]">{mensagemEnvio}</p>
                     )}
                   </div>
-                </div>
+                )}
               </div>
-            )
+            </div>
           )}
         </div>
       </main>
