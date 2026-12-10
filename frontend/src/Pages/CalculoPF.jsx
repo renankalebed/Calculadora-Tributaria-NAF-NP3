@@ -1,9 +1,9 @@
-
 import { useState, useEffect } from "react";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import { useNavigate } from "react-router-dom";
 import api from "../services/api";
+import { useTheme } from "../context/ThemeContext";
 
 function formatarMoeda(valor) {
   return Number(valor ?? 0).toLocaleString("pt-BR", {
@@ -19,6 +19,16 @@ function formatarPercentual(valor) {
 }
 
 function CalculoPF() {
+  const { isDark } = useTheme();
+
+  const classeCampo = `
+  w-full border border-[var(--naf-border)]
+  bg-[var(--naf-input)] text-[var(--naf-text)]
+  px-4 py-2 rounded-xl
+  focus:ring-2 focus:ring-naf-red
+  outline-none transition duration-300
+  placeholder:text-[var(--naf-muted)]
+  `;
   const [renda, setRenda] = useState("");
   const [custos, setCustos] = useState("");
   const [receitaBruta12m, setReceitaBruta12m] = useState("");
@@ -230,14 +240,14 @@ function CalculoPF() {
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-naf-light">
+    <div className="flex flex-col min-h-screen bg-[var(--naf-bg)] transition-colors duration-300">
       <Navbar />
 
       <main className="flex-grow flex flex-col items-center justify-center p-6">
 
-        <div className={`w-full max-w-md bg-white rounded-3xl shadow-xl p-8 border border-naf-gray/20 transition-all duration-[700ms] ease-out delay-[100ms] ${isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-10"}`}>
+        <div className={`w-full max-w-md bg-[var(--naf-surface)] rounded-3xl shadow-xl p-8 border border-[var(--naf-border)] transition-all duration-[700ms] ease-out delay-[100ms] ${isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-10"}`}>
 
-          <h2 className={`text-2xl font-bold text-center mb-6 text-naf-blue transition-all duration-[700ms] ease-out delay-[300ms] ${isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-5"}`}>
+          <h2 className={`text-2xl font-bold text-center mb-6 text-naf-white transition-all duration-[700ms] ease-out delay-[300ms] ${isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-5"}`}>
             Cálculo IR Pessoa Física
           </h2>
 
@@ -245,7 +255,7 @@ function CalculoPF() {
 
             {/* PROFISSÃO */}
             <div className="transition-all duration-[700ms]">
-              <label className="block mb-1 text-sm font-medium text-naf-blue">
+              <label className="block mb-1 text-sm font-medium text-naf-white">
                 Profissão
               </label>
 
@@ -278,13 +288,13 @@ function CalculoPF() {
 
               <div className="relative flex items-center gap-1 mb-1">
 
-                <label className="text-sm font-medium text-naf-blue">
+                <label className="text-sm font-medium text-naf-white">
                   Renda Mensal Bruta (R$)
                 </label>
 
                 <button
                   type="button"
-                  className="text-naf-gray hover:text-naf-blue focus:outline-none"
+                  className="text-naf-gray hover:text-naf-white focus:outline-none"
                   onMouseEnter={() => setShowTooltipRenda(true)}
                   onMouseLeave={() => setShowTooltipRenda(false)}
                 >
@@ -318,13 +328,13 @@ function CalculoPF() {
 
               <div className="relative flex items-center gap-1 mb-1">
 
-                <label className="text-sm font-medium text-naf-blue">
+                <label className="text-sm font-medium text-naf-white">
                   Despesas Dedutíveis (Livro Caixa)
                 </label>
 
                 <button
                   type="button"
-                  className="text-naf-gray hover:text-naf-blue focus:outline-none"
+                  className="text-naf-gray hover:text-naf-white focus:outline-none"
                   onMouseEnter={() => setShowTooltipCustos(true)}
                   onMouseLeave={() => setShowTooltipCustos(false)}
                 >
@@ -356,7 +366,7 @@ function CalculoPF() {
             {/* RECEITA BRUTA 12 MESES */}
             <div className="transition-all duration-[700ms]">
 
-              <label className="block mb-1 text-sm font-medium text-naf-blue">
+              <label className="block mb-1 text-sm font-medium text-naf-white">
                 Receita Bruta dos Últimos 12 Meses (R$)
               </label>
 
@@ -370,7 +380,7 @@ function CalculoPF() {
                 className="w-full border border-naf-gray px-4 py-2 rounded-xl focus:ring-2 focus:ring-naf-red outline-none transition"
               />
 
-              <p className="text-xs text-gray-500 mt-1">
+              <p className="text-xs text-gray-300 mt-1">
                 Informe a receita efetivamente acumulada nos últimos 12 meses.
               </p>
 
@@ -380,7 +390,7 @@ function CalculoPF() {
             {utilizaFatorR && (
               <div className="transition-all duration-[400ms]">
 
-                <label className="block mb-1 text-sm font-medium text-naf-blue">
+                <label className="block mb-1 text-sm font-medium text-naf-white">
                   Folha de Pagamento dos Últimos 12 Meses (R$)
                 </label>
 
@@ -425,11 +435,11 @@ function CalculoPF() {
             {resultado && (
               <div className={`bg-gray-50 border border-naf-gray/20 rounded-xl shadow-inner mt-4 p-5 transition-all duration-[400ms] ${isVisible ? "opacity-100" : "opacity-0"}`}>
 
-                <h3 className="font-bold text-naf-blue mb-4">
+                <h3 className="font-bold text-naf-white mb-4">
                   Resultado da Pessoa Física
                 </h3>
 
-                <div className="space-y-2 text-sm text-naf-blue">
+                <div className="space-y-2 text-sm text-naf-white">
 
                   <p>
                     <strong>Base de cálculo do IRPF:</strong>{" "}
@@ -457,7 +467,7 @@ function CalculoPF() {
                   Total de tributos PF: {formatarMoeda(resultado.impostoPF)}
                 </p>
 
-                <p className="text-sm font-bold text-naf-blue mt-2">
+                <p className="text-sm font-bold text-naf-whtie mt-2">
                   Renda líquida estimada: {formatarMoeda(resultado.rendaLiquidaPF)}
                 </p>
 
@@ -465,11 +475,11 @@ function CalculoPF() {
                 {irpfLegal && (
                   <div className="mt-5 pt-4 border-t border-naf-gray/30">
 
-                    <h4 className="font-bold text-naf-blue mb-3">
+                    <h4 className="font-bold text-naf-white mb-3">
                       Cenário legal complementar do IRPF
                     </h4>
 
-                    <div className="space-y-2 text-sm text-naf-blue">
+                    <div className="space-y-2 text-sm text-naf-white">
 
                       <p>
                         <strong>Base de cálculo:</strong>{" "}
@@ -508,7 +518,7 @@ function CalculoPF() {
                 {/* OBSERVAÇÕES */}
                 {resultado.memoriaCalculo?.observacoes?.length > 0 && (
                   <div className="mt-4 pt-3 border-t border-naf-gray/30">
-                    <p className="text-sm font-bold text-naf-blue mb-2">
+                    <p className="text-sm font-bold text-naf-white mb-2">
                       Observações do cálculo
                     </p>
 
@@ -525,7 +535,7 @@ function CalculoPF() {
                 {/* E-MAIL */}
                 <div className="mt-5 pt-3 border-t border-naf-gray/30">
 
-                  <p className="text-sm font-medium text-naf-blue mb-3 text-center">
+                  <p className="text-sm font-medium text-naf-white mb-3 text-center">
                     Deseja receber os resultados por e-mail?
                   </p>
 
@@ -540,7 +550,7 @@ function CalculoPF() {
 
                     <button
                       onClick={() => setMostrarEmail(false)}
-                      className="bg-white border border-naf-gray text-naf-blue px-5 py-2 rounded-xl hover:bg-gray-100 transition shadow-sm text-sm font-medium"
+                      className="bg-white border border-naf-gray text-naf-white px-5 py-2 rounded-xl hover:bg-gray-100 transition shadow-sm text-sm font-medium"
                     >
                       Não, obrigado
                     </button>
