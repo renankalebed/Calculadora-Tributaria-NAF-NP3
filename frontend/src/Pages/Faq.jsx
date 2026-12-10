@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import "./Faq.css";
 import { useState } from "react";
 import Navbar from "../components/Navbar";
+import { useTheme } from "../context/ThemeContext";
 
 const perguntasSugeridas = [
   "Como usar a calculadora?",
@@ -72,20 +73,18 @@ function normalizar(texto) {
 function encontrarResposta(mensagem) {
   const texto = normalizar(mensagem);
 
-  const resposta = respostas.find((item) =>
+  return respostas.find((item) =>
     item.palavras.some((palavra) =>
       texto.includes(normalizar(palavra))
     )
   );
-
-  if (resposta) {
-    return resposta;
-  }
 }
 
 export default function Faq() {
-  const [modoEscuro, setModoEscuro] = useState(false);
+  const { isDark } = useTheme();
+
   const [mensagem, setMensagem] = useState("");
+
   const [conversa, setConversa] = useState([
     {
       autor: "bot",
@@ -100,7 +99,8 @@ export default function Faq() {
     if (!texto) return;
 
     const resposta = encontrarResposta(texto) ?? {
-      texto: "Desculpe, não encontrei uma resposta pronta para essa dúvida. Tente uma pergunta sobre cálculo, histórico, comparativo ou sobre o NAF.",
+      texto:
+        "Desculpe, não encontrei uma resposta pronta para essa dúvida. Tente uma pergunta sobre cálculo, histórico, comparativo ou sobre o NAF.",
     };
 
     setConversa((anterior) => [
@@ -118,61 +118,71 @@ export default function Faq() {
   }
 
   return (
-  <>
-    <Navbar />
-    <main className={`chat-faq ${modoEscuro ? "tema-escuro" : "tema-claro"}`}>
-      <header className="chat-cabecalho">
-        <div className="chat-avatar">N</div>
+    <>
+      <Navbar />
 
-        <div>
-          <h1>Assistente NAF</h1>
-          <p>Central de ajuda e perguntas frequentes</p>
-        </div>
-        <span className="chat-status">Assistente virtual</span>
-        <button type="button" className="chat-tema-botao" onClick={() => setModoEscuro(!modoEscuro)} title={modoEscuro ? "Ativar modo claro" : "Ativar modo escuro"}>{modoEscuro ? "☀️" : "🌙"}<span>{modoEscuro ? "Modo claro" : "Modo escuro"}</span></button>
-      </header>
-
-      <section
-        className="chat-mensagens"
-        aria-label="Conversa com o assistente"
-        aria-live="polite"
+      <main
+        className="chat-faq"
+        style={{
+          colorScheme: isDark ? "dark" : "light",
+        }}
       >
-        {conversa.map((item, indice) => (
-          <article
-            key={indice}
-            className={`chat-mensagem chat-${item.autor}`}
-          >
-            <div className="chat-autor">
-              {item.autor === "bot" ? "Assistente NAF" : "Você"}
-            </div>
+        <header className="chat-cabecalho">
+          <div className="chat-avatar">N</div>
 
-            <p>{item.texto}</p>
+          <div>
+            <h1>Assistente NAF</h1>
+            <p>Central de ajuda e perguntas frequentes</p>
+          </div>
 
-            {item.link && (
-              <Link className="chat-link" to={item.link}>
-                {item.nomeLink} →
-              </Link>
-            )}
-          </article>
-        ))}
-      </section>
+          <span className="chat-status">
+            Assistente virtual
+          </span>
+        </header>
 
-      <section className="chat-sugestoes">
-        <p>Experimente perguntar:</p>
-
-        <div className="chat-botoes-sugestao">
-          {perguntasSugeridas.map((pergunta) => (
-            <button
-              key={pergunta}
-              type="button"
-              onClick={() => enviarMensagem(pergunta)}
+        <section
+          className="chat-mensagens"
+          aria-label="Conversa com o assistente"
+          aria-live="polite"
+        >
+          {conversa.map((item, indice) => (
+            <article
+              key={indice}
+              className={`chat-mensagem chat-${item.autor}`}
             >
-              {pergunta}
-            </button>
+              <div className="chat-autor">
+                {item.autor === "bot"
+                  ? "Assistente NAF"
+                  : "Você"}
+              </div>
+
+              <p>{item.texto}</p>
+
+              {item.link && (
+                <Link className="chat-link" to={item.link}>
+                  {item.nomeLink} →
+                </Link>
+              )}
+            </article>
           ))}
-        </div>
-      </section>
-    </main>
-  </>
+        </section>
+
+        <section className="chat-sugestoes">
+          <p>Experimente perguntar:</p>
+
+          <div className="chat-botoes-sugestao">
+            {perguntasSugeridas.map((pergunta) => (
+              <button
+                key={pergunta}
+                type="button"
+                onClick={() => enviarMensagem(pergunta)}
+              >
+                {pergunta}
+              </button>
+            ))}
+          </div>
+        </section>
+      </main>
+    </>
   );
 }
