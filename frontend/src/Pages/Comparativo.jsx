@@ -291,7 +291,7 @@ export default function Comparativo() {
     : 1;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#EFEFEF]">
+    <div className="flex min-h-screen flex-col bg-[#EFEFEF] dark:bg-[#0f172a]">
       <Navbar />
 
       <main className="flex flex-grow flex-col items-center px-4 py-10">
@@ -300,17 +300,17 @@ export default function Comparativo() {
             isVisible ? "translate-y-0 opacity-100" : "translate-y-6 opacity-0"
           }`}
         >
-          <h1 className="mb-2 text-3xl font-bold text-[#132436]">
+          <h1 className="mb-2 text-3xl font-bold text-[#132436] dark:text-slate-100">
             Descubra onde você paga menos impostos
           </h1>
-          <p className="mx-auto max-w-2xl font-medium text-[#777777]">
+          <p className="mx-auto max-w-2xl font-medium text-[#777777] dark:text-slate-400">
             Informe seus dados e compare a tributação como Autônomo (PF) e como
             Empresa (PJ), utilizando os parâmetros cadastrados no sistema.
           </p>
         </div>
 
         <div
-          className={`w-full max-w-5xl rounded-3xl border border-[#e5e7eb] bg-white shadow-xl transition-all duration-[700ms] ease-out delay-[400ms] ${
+          className={`w-full max-w-5xl rounded-3xl border border-[#e5e7eb] bg-white shadow-xl dark:border-slate-700 dark:bg-slate-800 transition-all duration-[700ms] ease-out delay-[400ms] ${
             isVisible ? "translate-y-0 opacity-100" : "translate-y-6 opacity-0"
           }`}
         >
@@ -318,7 +318,7 @@ export default function Comparativo() {
             <div className="w-full">
               <label
                 htmlFor="profissao"
-                className="mb-2 block text-sm font-medium text-[#132436]"
+                className="mb-2 block text-sm font-medium text-[#132436] dark:text-slate-100"
               >
                 Sua profissão
               </label>
@@ -331,7 +331,7 @@ export default function Comparativo() {
                   setErro("");
                 }}
                 disabled={carregandoProfissoes || profissoes.length === 0}
-                className="w-full cursor-pointer rounded-xl border border-[#d1d5db] px-4 py-3 outline-none transition focus:ring-2 focus:ring-[#CD371F] disabled:bg-gray-100"
+                className="w-full cursor-pointer rounded-xl border border-[#d1d5db] bg-white px-4 py-3 text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-2 focus:ring-[#CD371F] disabled:bg-gray-100 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:disabled:bg-slate-700"
               >
                 {carregandoProfissoes && <option value="">Carregando profissões...</option>}
                 {!carregandoProfissoes && profissoes.length === 0 && (
@@ -347,13 +347,13 @@ export default function Comparativo() {
 
             <div className="w-full">
               <div className="relative mb-2 flex items-center gap-1">
-                <label htmlFor="renda-mensal" className="text-sm font-medium text-[#132436]">
+                <label htmlFor="renda-mensal" className="text-sm font-medium text-[#132436] dark:text-slate-100">
                   Renda mensal (R$)
                 </label>
                 <button
                   type="button"
                   aria-label="Informação sobre renda mensal"
-                  className="cursor-help text-[#9ca3af] hover:text-[#132436]"
+                  className="cursor-help text-[#9ca3af] hover:text-[#132436] dark:hover:text-white dark:text-slate-100"
                   onMouseEnter={() => setShowTooltipRenda(true)}
                   onMouseLeave={() => setShowTooltipRenda(false)}
                   onFocus={() => setShowTooltipRenda(true)}
@@ -362,7 +362,7 @@ export default function Comparativo() {
                   <span className="text-sm font-bold">ⓘ</span>
                 </button>
                 {showTooltipRenda && (
-                  <div className="absolute left-full top-[-0.5rem] z-10 ml-2 w-64 rounded-xl border border-[#e5e7eb] bg-[#132436] p-3 text-sm text-white shadow-lg">
+                  <div className="absolute left-full top-[-0.5rem] z-10 ml-2 w-64 rounded-xl border border-[#e5e7eb] bg-[#132436] p-3 text-sm text-white shadow-lg dark:border-slate-600 dark:bg-slate-950">
                     Valor bruto recebido mensalmente pela atividade profissional.
                   </div>
                 )}
@@ -376,19 +376,19 @@ export default function Comparativo() {
                 value={renda}
                 onChange={handleRendaChange}
                 placeholder="Ex.: 5000"
-                className="w-full rounded-xl border border-[#d1d5db] px-4 py-3 outline-none transition focus:ring-2 focus:ring-[#CD371F]"
+                className="w-full rounded-xl border border-[#d1d5db] bg-white px-4 py-3 text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-2 focus:ring-[#CD371F] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
               />
             </div>
 
             <div className="w-full">
               <div className="relative mb-2 flex items-center gap-1">
-                <label htmlFor="custos-mensais" className="text-sm font-medium text-[#132436]">
+                <label htmlFor="custos-mensais" className="text-sm font-medium text-[#132436] dark:text-slate-100">
                   Custos mensais (R$)
                 </label>
                 <button
                   type="button"
                   aria-label="Informação sobre custos mensais"
-                  className="cursor-help text-[#9ca3af] hover:text-[#132436]"
+                  className="cursor-help text-[#9ca3af] hover:text-[#132436] dark:hover:text-white dark:text-slate-100"
                   onMouseEnter={() => setShowTooltipCustos(true)}
                   onMouseLeave={() => setShowTooltipCustos(false)}
                   onFocus={() => setShowTooltipCustos(true)}
@@ -397,7 +397,7 @@ export default function Comparativo() {
                   <span className="text-sm font-bold">ⓘ</span>
                 </button>
                 {showTooltipCustos && (
-                  <div className="absolute right-full top-[-0.5rem] z-10 mr-2 w-64 rounded-xl border border-[#e5e7eb] bg-[#132436] p-3 text-sm text-white shadow-lg">
+                  <div className="absolute right-full top-[-0.5rem] z-10 mr-2 w-64 rounded-xl border border-[#e5e7eb] bg-[#132436] p-3 text-sm text-white shadow-lg dark:border-slate-600 dark:bg-slate-950">
                     Despesas mensais informadas para a atividade. O cenário
                     complementar considera esses custos como dedutíveis.
                   </div>
@@ -411,12 +411,12 @@ export default function Comparativo() {
                 value={custos}
                 onChange={(e) => setCustos(e.target.value)}
                 placeholder="Ex.: 800"
-                className="w-full rounded-xl border border-[#d1d5db] px-4 py-3 outline-none transition focus:ring-2 focus:ring-[#CD371F]"
+                className="w-full rounded-xl border border-[#d1d5db] bg-white px-4 py-3 text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-2 focus:ring-[#CD371F] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
               />
             </div>
 
             <div className="w-full">
-              <label htmlFor="receita-12m" className="mb-2 block text-sm font-medium text-[#132436]">
+              <label htmlFor="receita-12m" className="mb-2 block text-sm font-medium text-[#132436] dark:text-slate-100">
                 Receita bruta dos últimos 12 meses (R$)
               </label>
               <input
@@ -427,16 +427,16 @@ export default function Comparativo() {
                 value={receita12m}
                 onChange={(e) => setReceita12m(e.target.value)}
                 placeholder="Ex.: 120000"
-                className="w-full rounded-xl border border-[#d1d5db] px-4 py-3 outline-none transition focus:ring-2 focus:ring-[#CD371F]"
+                className="w-full rounded-xl border border-[#d1d5db] bg-white px-4 py-3 text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-2 focus:ring-[#CD371F] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
               />
-              <p className="mt-1 text-xs text-[#6b7280]">
+              <p className="mt-1 text-xs text-[#6b7280] dark:text-slate-400">
                 Necessária para identificar a faixa e a alíquota efetiva do Simples Nacional.
               </p>
             </div>
 
             {utilizaFatorR && (
               <div className="w-full md:col-span-2">
-                <label htmlFor="folha-12m" className="mb-2 block text-sm font-medium text-[#132436]">
+                <label htmlFor="folha-12m" className="mb-2 block text-sm font-medium text-[#132436] dark:text-slate-100">
                   Folha de pagamento dos últimos 12 meses (R$)
                 </label>
                 <input
@@ -447,17 +447,17 @@ export default function Comparativo() {
                   value={folha12m}
                   onChange={(e) => setFolha12m(e.target.value)}
                   placeholder="Inclua salários e pró-labore. Ex.: 33600"
-                  className="w-full rounded-xl border border-[#d1d5db] px-4 py-3 outline-none transition focus:ring-2 focus:ring-[#CD371F]"
+                  className="w-full rounded-xl border border-[#d1d5db] bg-white px-4 py-3 text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-2 focus:ring-[#CD371F] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
                 />
-                <p className="mt-1 text-xs text-[#6b7280]">
+                <p className="mt-1 text-xs text-[#6b7280] dark:text-slate-400">
                   O backend calculará o Fator R dividindo a folha acumulada pela receita bruta acumulada.
                 </p>
               </div>
             )}
 
             {profissaoSelecionada && (
-              <div className="rounded-xl bg-[#f8fafc] p-4 text-sm text-[#475569] md:col-span-2">
-                <strong className="text-[#132436]">Regra aplicada:</strong>{" "}
+              <div className="rounded-xl bg-[#f8fafc] p-4 text-sm text-[#475569] dark:bg-slate-900 dark:text-slate-300 md:col-span-2">
+                <strong className="text-[#132436] dark:text-slate-100">Regra aplicada:</strong>{" "}
                 {utilizaFatorR
                   ? "Esta profissão utiliza Fator R. O enquadramento será calculado pelo backend."
                   : `Esta profissão não utiliza Fator R. O anexo principal cadastrado é ${profissaoSelecionada.anexoPrincipal || "definido pelos parâmetros do sistema"}.`}
@@ -481,8 +481,8 @@ export default function Comparativo() {
           </div>
 
           {resultado && (
-            <div className="rounded-b-3xl border-t border-[#e5e7eb] bg-[#f9fafb]">
-              <div id="resultado-comparativo" className="bg-white p-6 md:p-8">
+            <div className="rounded-b-3xl border-t border-[#e5e7eb] bg-[#f9fafb] dark:border-slate-700 dark:bg-slate-900">
+              <div id="resultado-comparativo" className="bg-white p-6 text-[#1f2937] md:p-8">
                 <header className="mb-8 border-b-2 border-[#132436] pb-5 text-center">
                   <p className="font-bold">NAF — Núcleo de Apoio Contábil e Fiscal</p>
                   <p>Universidade Christus</p>
@@ -750,7 +750,7 @@ export default function Comparativo() {
                       </button>
                     </div>
                     {mensagemEnvio && (
-                      <p className="text-sm font-bold text-[#6b7280]">{mensagemEnvio}</p>
+                      <p className="text-sm font-bold text-[#6b7280] dark:text-slate-400">{mensagemEnvio}</p>
                     )}
                   </div>
                 )}
