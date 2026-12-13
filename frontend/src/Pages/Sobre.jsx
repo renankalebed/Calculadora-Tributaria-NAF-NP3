@@ -1,32 +1,16 @@
-import { useState, useEffect } from "react";
 import "./Sobre.css";
 import Navbar from "../components/Navbar";
+import { useTheme } from "../context/ThemeContext";
 
 export default function Sobre() {
-    const [modoEscuro, setModoEscuro] = useState(() => {
-        return localStorage.getItem("tema") === "escuro";
-    });
-
-    useEffect(() => {
-        localStorage.setItem("tema", modoEscuro ? "escuro" : "claro");
-    }, [modoEscuro]);
+    const { isDark } = useTheme();
 
     return (
         <>
             <Navbar />
 
-            <div className={`sobre-pagina ${modoEscuro ? "modo-escuro" : ""}`}>
+            <div className={`sobre-pagina ${isDark ? "modo-escuro" : ""}`}>
                 <main className="sobre-container">
-
-                    <div className="sobre-controle">
-                        <button
-                            type="button"
-                            className="sobre-tema-botao"
-                            onClick={() => setModoEscuro(!modoEscuro)}
-                        >
-                            {modoEscuro ? "☀️ Modo claro" : "🌙 Modo escuro"}
-                        </button>
-                    </div>
 
                     <section className="sobre-hero">
                         <span className="sobre-etiqueta">
